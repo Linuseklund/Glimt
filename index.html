@@ -451,6 +451,13 @@ input[type=range]{width:100%;accent-color:var(--led);height:28px}
   </div>
 </div>
 
+<script>(()=>{let peer,conn,call,stream,local,offset=0,best=Infinity,timer,ping,adapter,joined=false,monitor=true;const el=(tag,txt)=>{let e=document.createElement(tag);if(txt)e.textContent=txt;return e};let panel,stat,code,join,leave,mon;
+function status(s){if(stat)stat.textContent=s}
+window.SyncLinkCapture=(ctx,node)=>{if(stream)return;let dest=ctx.createMediaStreamDestination();node.connect(dest);try{node.disconnect(ctx.destination);local=ctx.createGain();local.gain.value=monitor?1:0;node.connect(local);local.connect(ctx.destination)}catch(e){local=null}stream=dest.stream};
+function load(){return window.Peer?Promise.resolve():new Promise((res,rej)=>{let s=el('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';s.onload=res;s.onerror=()=>rej(Error('PeerJS kunde inte laddas'));document.head.append(s)})}
+function disconnect(){joined=false;clearInterval(ping);clearTimeout(timer);try{call?.close();conn?.close();peer?.destroy()}catch{}peer=conn=call=null;monitor=true;if(local)local.gain.value=1;if(mon)mon.checked=true;if(join)join.disabled=false;status('Frånkopplad')}
+window.installSyncLink=a=>{adapter=a;let button=el('button','SYNC LINK');button.type='button';button.style.cssText='position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483000;background:#203d32;color:#d4ffdd;border:1px solid #83b99a;border-radius:20px;padding:10px 15px;font:700 12px system-ui;touch-action:manipulation;user-select:none;-webkit-user-select:none';panel=el('dialog');panel.style.cssText='z-index:2147483001;background:#202d28;color:#f5fff7;border:1px solid #9de0ac;border-radius:16px;padding:20px;width:min(90vw,340px);font:15px system-ui';let title=el('h2','SYNC LINK');let desc=el('p','Anslut till mixer på datorn.');code=el('input');code.placeholder='Sessionskod';code.maxLength=8;code.style.cssText='width:100%;padding:10px;margin-bottom:10px;color:#111;background:#fff';join=el('button','Anslut');leave=el('button','Koppla från');let close=el('button','Stäng');stat=el('p','Inte ansluten');mon=el('input');mon.type='checkbox';mon.checked=true;let label=el('label');label.append(mon,' Ljud även på mobilen');mon.onchange=()=>{monitor=mon.checked;if(local)local.gain.value=monitor?1:0};[join,leave,close].forEach(b=>{b.type='button';b.style.cssText='padding:10px;margin:4px;background:#b8e3c2;color:#13271a;border:0;border-radius:6px;touch-action:manipulation'});panel.append(title,desc,code,join,leave,stat,label,el('br'),close);document.body.append(button,panel);button.onclick=()=>panel.showModal();close.onclick=()=>panel.close();leave.onclick=disconnect;join.onclick=async()=>{let c=code.value.trim().toLowerCase();if(!/^[a-z0-9]{4,8}$/.test(c)){status('Ange 4–8 tecken');return}disconnect();join.disabled=true;try{await a.unlock();await load();for(let i=0;i<30&&!stream;i++)await new Promise(r=>setTimeout(r,100));if(!stream)throw Error('Ljudmotorn är inte redo');best=Infinity;offset=0;peer=new Peer({debug:0});let p=peer;p.on('open',()=>{if(peer!==p)return;conn=p.connect('fm06-sync-'+c,{reliable:true});conn.on('open',()=>{joined=true;status('Ansluten · skickar ljud');button.textContent='SYNC ●';call=p.call('fm06-sync-'+c,stream,{metadata:{name:a.name}});call.on('error',e=>status('Ljudfel: '+e.message));call.on('close',()=>status('Ljudlänk stängd'));let sendPing=()=>{if(conn?.open)conn.send({t:'ping',sent:Date.now()})};sendPing();ping=setInterval(sendPing,2000);if(local){mon.checked=false;monitor=false;local.gain.value=0}});conn.on('data',d=>{if(d?.t==='pong'){let now=Date.now(),rtt=now-d.sent;if(rtt<best){best=rtt;offset=d.server-(now+d.sent)/2}return}if(d?.t!=='state'||!Number.isFinite(d.bpm)||d.bpm<70||d.bpm>180)return;clearTimeout(timer);a.tempo(d.bpm);if(!d.at)return;let ms=d.at-Date.now()-offset;if(d.playing&&ms<-500){status('Tempo synkat · inväntar nästa START ALL');return}timer=setTimeout(()=>{Promise.resolve(a.transport(!!d.playing)).catch(e=>status(e.message));status((d.playing?'Spelar':'Stoppad')+' · '+d.bpm+' BPM')},Math.max(0,ms))});conn.on('close',()=>{disconnect();button.textContent='SYNC LINK'});conn.on('error',e=>status(e.message))});p.on('error',e=>{status('Länkfel: '+e.type);join.disabled=false})}catch(e){disconnect();status(e.message)}};window.addEventListener('pagehide',disconnect)};
+})();</script>
 <script>
 (() => {
 'use strict';
@@ -548,7 +555,7 @@ function ensureAudio(){
     const comp = ac.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
     master = ac.createGain(); master.gain.value = state.volume;
-    master.connect(comp); comp.connect(ac.destination);
+    master.connect(comp); comp.connect(ac.destination);window.SyncLinkCapture(ac,comp);
     voiceBus = ac.createGain(); voiceBus.gain.value = 0.9 * state.syn.vol; voiceBus.connect(master);
     drumBus = ac.createGain(); drumBus.gain.value = 0.95;
     kitFilt = ac.createBiquadFilter(); kitFilt.type = 'lowpass'; kitFilt.Q.value = 0.5;
@@ -1899,6 +1906,7 @@ new ResizeObserver(() => layout()).observe(canvas);
 window.addEventListener('orientationchange', () => setTimeout(layout, 250));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => drawBase());
 renderStatus(); renderSheet(); renderTransport(); renderSteps(); renderPatBar(); layout();
+window.installSyncLink({name:'Glimt',unlock:()=>{ensureAudio();unlockSilent();},tempo:b=>{setBpm(b);$('#bpmRange').value=b},transport:p=>{if(p)startSeq();else stopSeq()}});
 })();
 </script>
 </body>
